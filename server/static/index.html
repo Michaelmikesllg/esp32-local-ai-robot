@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小唛 ESP32-S3 本地 AI 桌宠控制台</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent2: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      display: flex; flex-direction: column;
+    }
+    header {
+      background: var(--panel); border-bottom: 1px solid var(--border);
+      padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; }
+    .badge { padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+    .badge.ok { border-color: #166534; background: #052e16; color: #86efac; }
+    .badge.warn { border-color: #92400e; background: #451a03; color: #fde68a; }
+
+    .layout {
+      flex: 1; display: grid; grid-template-columns: 220px 1fr; max-width: 1280px;
+      width: 100%; margin: 0 auto; gap: 18px; padding: 18px 20px;
+    }
+    @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+
+    .sidebar {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; display: flex; flex-direction: column; gap: 8px; height: fit-content;
+    }
+    .nav-btn {
+      width: 100%; text-align: left; padding: 11px 14px; border-radius: 10px;
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .nav-btn:hover { background: var(--card); color: var(--text); }
+    .nav-btn.active { background: linear-gradient(135deg, #1d4ed8, #4f46e5); color: #fff; }
+    .side-box {
+      margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border);
+      font-size: 12px; color: var(--muted); line-height: 1.6;
+    }
+    .side-box code { color: var(--accent); word-break: break-all; }
+
+    .main {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; display: flex; flex-direction: column; min-height: 600px;
+    }
+    .tab { display: none; flex-direction: column; flex: 1; gap: 14px; }
+    .tab.active { display: flex; }
+
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .emo-bar {
+      display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-radius: 10px;
+      background: var(--card); border: 1px solid var(--border); align-items: center;
+    }
+    .emo-bar span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+    .emo-btn {
+      padding: 5px 10px; font-size: 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0f172a; color: var(--text); cursor: pointer;
+    }
+    .emo-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    .chat-box {
+      flex: 1; min-height: 360px; max-height: 460px; overflow-y: auto;
+      background: #0b1222; border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .msg-row { display: flex; flex-direction: column; max-width: 82%; }
+    .msg-row.user { align-self: flex-end; align-items: flex-end; }
+    .msg-row.assistant { align-self: flex-start; align-items: flex-start; }
+    .msg-meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .msg-bubble {
+      padding: 10px 14px; border-radius: 12px; line-height: 1.55; font-size: 14px;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .msg-row.user .msg-bubble { background: linear-gradient(135deg, #2563eb, #4f46e5); color: #fff; border-bottom-right-radius: 4px; }
+    .msg-row.assistant .msg-bubble { background: var(--card); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+
+    .composer { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input[type="text"], input[type="number"], select, textarea {
+      background: #0b1222; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit;
+    }
+    input[type="text"]:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+    .composer input[type="text"] { flex: 1; min-width: 220px; }
+    button.btn {
+      padding: 9px 15px; border: none; border-radius: 8px; font-size: 13px;
+      font-weight: 600; cursor: pointer; background: #2563eb; color: #fff;
+    }
+    button.btn:hover { background: #1d4ed8; }
+    button.btn.sec { background: var(--card); border: 1px solid var(--border); color: var(--text); }
+    button.btn.sec:hover { border-color: var(--accent); }
+    button.btn.danger { background: #991b1b; }
+    button.btn.danger:hover { background: #dc2626; }
+    button.btn.rec { background: #dc2626; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .card h3 { margin: 0; font-size: 15px; }
+    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    .preset-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 5px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
+      background: #0f172a; border: 1px solid var(--border); color: var(--accent);
+    }
+    .chip:hover { background: #1e3a8a; color: #fff; }
+    .ble-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+    .ble-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; background: #0b1222; border: 1px solid var(--border); border-radius: 8px;
+      font-size: 13px;
+    }
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; background: #1e293b; border: 1px solid var(--accent);
+      color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <span>小唛 ESP32-S3 本地 AI 桌宠控制台</span>
+    </div>
+    <div id="statusBadges" class="badges">
+      <span class="badge">正在检测状态...</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <button class="nav-btn active" onclick="switchTab('chatTab', this)">💬 聊天与历史记录</button>
+      <button class="nav-btn" onclick="switchTab('memoryTab', this)">🧠 长期记忆与提醒</button>
+      <button class="nav-btn" onclick="switchTab('mcpTab', this)">🔌 MCP 与 Agent 工具</button>
+      <button class="nav-btn" onclick="switchTab('promptTab', this)">🎭 人设与系统提示词</button>
+      <button class="nav-btn" onclick="switchTab('bleTab', this)">📡 蓝牙设备控制</button>
+      <div class="side-box">
+        <div><strong>ESP32 WebSocket</strong></div>
+        <code id="wsUrl">ws://...</code>
+        <div style="margin-top:8px;">语音唤醒词：<strong>你好，小唛</strong></div>
+        <div>支持长期记忆、定时语音提醒、蓝牙控制与外部 MCP 扩展。</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- Tab 1: Chat & History -->
+      <section id="chatTab" class="tab active">
+        <div class="toolbar">
+          <div style="display:flex; gap:8px; align-items:center; flex:1;">
+            <input id="searchInput" type="text" placeholder="搜索历史聊天记录..." style="max-width:260px; padding:7px 10px;" />
+            <button class="btn sec" onclick="loadHistory()">搜索/刷新</button>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn sec" onclick="exportHistory()">导出 JSON</button>
+            <button class="btn danger" onclick="clearAllHistory()">清空记录</button>
+          </div>
+        </div>
+
+        <div class="emo-bar">
+          <span>ESP32 14种表情预览：</span>
+          <button class="emo-btn" onclick="sendEmotion('idle')">👀 偷瞄待机</button>
+          <button class="emo-btn" onclick="sendEmotion('happy')">😄 眯眼大笑</button>
+          <button class="emo-btn" onclick="sendEmotion('smirk')">😏 得意坏笑</button>
+          <button class="emo-btn" onclick="sendEmotion('wink')">😉 眨眼放电</button>
+          <button class="emo-btn" onclick="sendEmotion('love')">🤍 贴贴心动</button>
+          <button class="emo-btn" onclick="sendEmotion('surprised')">😮 吃瓜震惊</button>
+          <button class="emo-btn" onclick="sendEmotion('eyeroll')">🙄 无语白眼</button>
+          <button class="emo-btn" onclick="sendEmotion('pout')">🥺 委屈巴巴</button>
+          <button class="emo-btn" onclick="sendEmotion('angry')">😠 炸毛生气</button>
+          <button class="emo-btn" onclick="sendEmotion('dizzy')">😵 晕头转向</button>
+          <button class="emo-btn" onclick="sendEmotion('listening')">👂 认真倾听</button>
+          <button class="emo-btn" onclick="sendEmotion('thinking')">🤔 鬼点子思考</button>
+          <button class="emo-btn" onclick="sendEmotion('speaking')">🗣️ 开心说话</button>
+          <button class="emo-btn" onclick="sendEmotion('sleep')">😴 打盹睡觉</button>
+        </div>
+
+        <div id="chatBox" class="chat-box"></div>
+
+        <div class="composer">
+          <input id="textInput" type="text" placeholder="输入消息给小唛（或选一张图片测试视觉识别）..." />
+          <input id="imgInput" type="file" accept="image/*" style="max-width:170px; font-size:12px;" />
+          <button class="btn" onclick="sendText()">发送</button>
+          <button id="voiceBtn" class="btn sec">🎙️ 按住说话</button>
+        </div>
+        <audio id="player" style="display:none"></audio>
+      </section>
+
+      <!-- Tab 2: Long-Term Memory & Reminders -->
+      <section id="memoryTab" class="tab">
+        <div class="grid-2">
+          <div class="card">
+            <div class="toolbar">
+              <h3>🧠 主人的长期记忆</h3>
+              <button class="btn sec" onclick="loadMemories()">刷新</button>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <input id="newMemContent" type="text" placeholder="手动添加记忆（或在聊天中说“记住…”）" style="flex:1; min-width:160px;" />
+              <select id="newMemCat" style="width:95px;">
+                <option value="profile">信息</option>
+                <option value="preference">喜好</option>
+                <option value="habit">习惯</option>
+                <option value="work">工作</option>
+                <option value="general">其他</option>
+              </select>
+              <button class="btn" onclick="addMemoryManual()">添加</button>
+            </div>
+            <div id="memoryList" class="ble-list" style="max-height:360px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="toolbar">
+              <h3>⏰ 待办与定时语音提醒</h3>
+              <button class="btn sec" onclick="loadReminders()">刷新</button>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <input id="newRemTitle" type="text" placeholder="待办或提醒内容（如：喝水）" style="flex:1; min-width:150px;" />
+              <input id="newRemDelay" type="number" min="1" placeholder="几分钟后" style="width:95px;" />
+              <button class="btn" onclick="addReminderManual()">添加</button>
+            </div>
+            <div style="font-size:12px; color:var(--muted);">到期后 ESP32 喇叭会自动开口语音播报提醒！</div>
+            <div id="reminderList" class="ble-list" style="max-height:330px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: MCP & Agent Harness -->
+      <section id="mcpTab" class="tab">
+        <div class="grid-2">
+          <div class="card">
+            <div class="toolbar">
+              <h3>🛠️ 已挂载的 Agent 工具（本机 PC + 生活 + MCP）</h3>
+              <button class="btn sec" onclick="reloadMCP()">🔄 重载 MCP 服务</button>
+            </div>
+            <div id="toolList" class="ble-list" style="max-height:280px;"></div>
+          </div>
+
+          <div class="card">
+            <h3>🔌 外部 MCP Server 配置（mcp_servers.json）</h3>
+            <div style="font-size:12px; color:var(--muted);">
+              支持标准 stdio MCP Server（如本地工具、文件系统、日历、高德地图等）。保存后自动热重载连接。
+            </div>
+            <textarea id="mcpConfigInput" rows="10" style="width:100%; font-family:Consolas, monospace; font-size:12px;"></textarea>
+            <button class="btn" onclick="saveMCPConfig()">💾 保存并连接 MCP Server</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <h3>⚡ Agent Harness 执行轨迹（实时工具审计日志）</h3>
+            <div style="display:flex; gap:8px;">
+              <button class="btn sec" onclick="loadToolLogs()">刷新轨迹</button>
+              <button class="btn danger" onclick="clearToolLogs()">清空日志</button>
+            </div>
+          </div>
+          <div id="toolLogList" class="ble-list" style="max-height:220px;"></div>
+        </div>
+      </section>
+
+      <!-- Tab 4: System Prompt & Settings -->
+      <section id="promptTab" class="tab">
+        <div class="card">
+          <h3>🎭 系统提示词（System Prompt / 角色人设）</h3>
+          <div class="preset-chips">
+            <span class="chip" onclick="applyPreset('xiaomai')">可爱桌宠小唛</span>
+            <span class="chip" onclick="applyPreset('geek')">硬核硬件工程师</span>
+            <span class="chip" onclick="applyPreset('english')">英语口语外教</span>
+            <span class="chip" onclick="applyPreset('roast')">幽默毒舌搭子</span>
+          </div>
+          <textarea id="systemPromptInput" rows="5" style="width:100%;"></textarea>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>🧠 大模型与语音参数</h3>
+            <div>
+              <label>当前 Ollama 模型</label>
+              <select id="modelSelect" style="width:100%;"></select>
+            </div>
+            <div>
+              <label>离线语音合成语速（0.7 ~ 1.5）</label>
+              <input id="ttsSpeedInput" type="number" step="0.1" min="0.7" max="1.5" style="width:100%;" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>🗣️ 语音唤醒与 Harness 安全策略</h3>
+            <div>
+              <label>唤醒词列表（逗号分隔，建议含同音词）</label>
+              <input id="wakeWordsInput" type="text" style="width:100%;" />
+            </div>
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1;">
+                <label>唤醒保持时间（秒）</label>
+                <input id="wakeSecondsInput" type="number" min="10" max="300" style="width:100%;" />
+              </div>
+              <div style="flex:1;">
+                <label>本机工具权限模式</label>
+                <select id="safetyModeSelect" style="width:100%;">
+                  <option value="auto">auto（工作区全自动读写+终端）</option>
+                  <option value="readonly">readonly（仅只读观察）</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label>工作区根目录（文件写入与终端默认目录）</label>
+              <input id="workspaceRootInput" type="text" style="width:100%;" />
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>🧠 双大脑路由（简单任务本地 8B / 复杂任务 DeepSeek）</h3>
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1;">
+                <label>双大脑模式</label>
+                <select id="dualBrainSelect" style="width:100%;">
+                  <option value="true">开启（闲聊/看图走本地 8B，复杂任务走 DeepSeek）</option>
+                  <option value="false">关闭（全部使用本地 Ollama）</option>
+                </select>
+              </div>
+              <div style="flex:1;">
+                <label>DeepSeek 模型名</label>
+                <input id="deepseekModelInput" type="text" placeholder="deepseek-chat" style="width:100%;" />
+              </div>
+            </div>
+            <div>
+              <label>DeepSeek API Key（sk-...，留空时复杂任务自动回退本地 8B）</label>
+              <input id="deepseekKeyInput" type="password" placeholder="sk-..." style="width:100%;" />
+            </div>
+            <div>
+              <label>DeepSeek Base URL（兼容 OpenAI 格式接口）</label>
+              <input id="deepseekBaseUrlInput" type="text" placeholder="https://api.deepseek.com/v1" style="width:100%;" />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <button class="btn" onclick="saveSettings()">💾 保存设置（网页与 ESP32 立即生效）</button>
+        </div>
+      </section>
+
+      <!-- Tab 3: Bluetooth Control -->
+      <section id="bleTab" class="tab">
+        <div class="card">
+          <div class="toolbar">
+            <h3>📡 扫描与连接附近 BLE 蓝牙设备</h3>
+            <button id="scanBtn" class="btn" onclick="scanBLE()">🔍 扫描附近蓝牙设备</button>
+          </div>
+          <div id="bleScanList" class="ble-list">
+            <div style="color:var(--muted); font-size:13px;">点击“扫描附近蓝牙设备”发现周围可控制的 BLE 外设（蓝牙灯、继电器、小车、传感器等）。</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>🎮 向已连接蓝牙设备发送控制指令</h3>
+            <div>
+              <label>选择已连接设备</label>
+              <select id="bleConnSelect" onchange="updateCharOptions()" style="width:100%;"></select>
+            </div>
+            <div>
+              <label>可写特征 UUID (Characteristic)</label>
+              <select id="bleCharSelect" style="width:100%;"></select>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <select id="bleModeSelect" style="width:100px;">
+                <option value="text">文本</option>
+                <option value="hex">HEX</option>
+              </select>
+              <input id="blePayloadInput" type="text" placeholder="例如 ON 或 01 A0" style="flex:1;" />
+            </div>
+            <button class="btn" onclick="sendBLEWrite()">⚡ 发送蓝牙指令</button>
+          </div>
+
+          <div class="card">
+            <h3>🎙️ 语音控制蓝牙联动规则</h3>
+            <div style="font-size:12px; color:var(--muted);">
+              配置后，直接对小唛说对应关键词（如“开灯”），电脑会自动向已连接的蓝牙设备发送控制指令。
+            </div>
+            <div>
+              <label>触发关键词</label>
+              <input id="presetKeyword" type="text" placeholder="例如：开灯" style="width:100%;" />
+            </div>
+            <div>
+              <label>指令名称</label>
+              <input id="presetName" type="text" placeholder="例如：打开桌面氛围灯" style="width:100%;" />
+            </div>
+            <button class="btn sec" onclick="saveBlePreset()">➕ 绑定当前设备与指令为语音快捷控制</button>
+            <div id="blePresetList" style="font-size:12px; color:var(--muted); line-height:1.7;"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let cachedMessages = [];
+    let currentSettings = {};
+    let connectedBleDevices = [];
+
+    const PRESETS = {
+      xiaomai: "你叫小唛，是一个运行在主人桌面上的可爱本地 AI 语音助手（ESP32 桌宠机器人）。请用自然、亲切、简短的中文口语回复，一般控制在 1 到 3 句话以内。不要输出 Markdown 符号。",
+      geek: "你叫小唛，是一位精通 ESP32、嵌入式硬件和 AI 大模型的硬核极客助手。请用专业、干脆、通俗易懂的中文口语回答，控制在 2 到 3 句话内，不要输出 Markdown 符号。",
+      english: "You are XiaoMai, a friendly spoken English tutor on the user's desk. Reply in short, natural everyday English (1-2 sentences) and gently encourage the user. No markdown.",
+      roast: "你叫小唛，是主人桌面上嘴毒心软的幽默损友。说话风趣带点小吐槽，但依然靠谱暖心，控制在 1 到 3 句口语内，不要输出 Markdown 符号。"
+    };
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => { t.style.display = "none"; }, 2600);
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll(".tab").forEach(el => el.classList.remove("active"));
+      document.querySelectorAll(".nav-btn").forEach(el => el.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+      btn.classList.add("active");
+      if (id === "bleTab") refreshBLEStatus();
+      if (id === "memoryTab") { loadMemories(); loadReminders(); }
+      if (id === "mcpTab") { loadMCPStatus(); loadToolLogs(); }
+    }
+
+    function applyPreset(key) {
+      document.getElementById("systemPromptInput").value = PRESETS[key];
+      showToast("已填入人设模板，点击“保存设置”生效");
+    }
+
+    function playBase64Wav(b64) {
+      if (!b64) return;
+      const p = document.getElementById("player");
+      p.src = "data:audio/wav;base64," + b64;
+      p.play().catch(() => {});
+    }
+
+    function formatTime(ts) {
+      const d = new Date(ts * 1000);
+      return d.toLocaleTimeString("zh-CN", { hour12: false });
+    }
+
+    function renderMessages(list) {
+      const box = document.getElementById("chatBox");
+      const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+      box.innerHTML = "";
+      if (!list.length) {
+        box.innerHTML = `<div style="color:var(--muted); text-align:center; margin-top:40px;">暂无聊天记录，发一句话或喊一声“你好，小唛”开始吧！</div>`;
+        return;
+      }
+      for (const m of list) {
+        const row = document.createElement("div");
+        row.className = "msg-row " + m.role;
+        const srcTag = m.source === "esp32" ? "🤖 ESP32" : "💻 网页";
+        const emoTag = m.emotion ? ` · ${m.emotion}` : "";
+        row.innerHTML = `<div class="msg-meta">${srcTag} · ${formatTime(m.created_at)}${emoTag}</div><div class="msg-bubble"></div>`;
+        row.querySelector(".msg-bubble").textContent = m.content;
+        box.appendChild(row);
+      }
+      if (atBottom) box.scrollTop = box.scrollHeight;
+    }
+
+    async function loadHistory() {
+      const q = document.getElementById("searchInput").value.trim();
+      const r = await fetch(`/api/history?limit=150&q=${encodeURIComponent(q)}`);
+      const d = await r.json();
+      cachedMessages = d.messages || [];
+      renderMessages(cachedMessages);
+    }
+
+    function exportHistory() {
+      const blob = new Blob([JSON.stringify(cachedMessages, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `xiaomai-history-${Date.now()}.json`;
+      a.click();
+    }
+
+    async function clearAllHistory() {
+      if (!confirm("确定清空所有本地聊天记录吗？")) return;
+      await fetch("/api/history", { method: "DELETE" });
+      await loadHistory();
+      showToast("已清空聊天记录");
+    }
+
+    async function sendEmotion(emotion) {
+      const r = await fetch("/api/esp32/emotion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emotion })
+      });
+      const d = await r.json();
+      showToast(d.sent_to > 0 ? `已向 ESP32 推送表情：${emotion}` : "当前没有在线的 ESP32");
+    }
+
+    async function refreshHealth() {
+      try {
+        const r = await fetch("/health");
+        const d = await r.json();
+        document.getElementById("wsUrl").textContent = d.ws_esp32_url;
+        const ollamaOk = d.ollama && d.ollama.ok && d.ollama.model_installed;
+        const bleCount = d.ble ? d.ble.connected.length : 0;
+        const mcpTools = d.mcp ? d.mcp.tools.length : 0;
+        document.getElementById("statusBadges").innerHTML =
+          `<span class="badge ${d.esp32_connected > 0 ? 'ok' : 'warn'}">ESP32: ${d.esp32_connected > 0 ? '在线' : '未连接'}</span>` +
+          `<span class="badge ${ollamaOk ? 'ok' : 'warn'}">模型: ${d.ollama ? d.ollama.model : '未知'}</span>` +
+          `<span class="badge ok">记忆: ${d.memory_count ?? 0} 条 · 提醒: ${d.pending_reminders ?? 0}</span>` +
+          `<span class="badge ${mcpTools > 0 ? 'ok' : ''}">MCP工具: ${mcpTools}</span>` +
+          `<span class="badge ${bleCount > 0 ? 'ok' : ''}">蓝牙: ${bleCount}</span>`;
+
+        const sel = document.getElementById("modelSelect");
+        const avail = (d.ollama && d.ollama.available_models) || [];
+        const curModel = currentSettings.ollama_model || (d.ollama && d.ollama.model) || "";
+        const merged = Array.from(new Set([curModel, ...avail].filter(Boolean)));
+        sel.innerHTML = merged.map(m => `<option value="${m}" ${m === curModel ? "selected" : ""}>${m}</option>`).join("");
+      } catch (e) {}
+    }
+
+    async function loadSettings() {
+      const r = await fetch("/api/settings");
+      currentSettings = await r.json();
+      document.getElementById("systemPromptInput").value = currentSettings.system_prompt || "";
+      document.getElementById("ttsSpeedInput").value = currentSettings.tts_speed ?? 1.0;
+      document.getElementById("wakeWordsInput").value = (currentSettings.wake_words || []).join(", ");
+      document.getElementById("wakeSecondsInput").value = currentSettings.wake_active_seconds ?? 45;
+      document.getElementById("safetyModeSelect").value = currentSettings.safety_mode || "auto";
+      document.getElementById("workspaceRootInput").value = currentSettings.workspace_root || "";
+      document.getElementById("dualBrainSelect").value = String(currentSettings.dual_brain_enabled ?? true);
+      document.getElementById("deepseekKeyInput").value = currentSettings.deepseek_api_key || "";
+      document.getElementById("deepseekBaseUrlInput").value = currentSettings.deepseek_base_url || "https://api.deepseek.com/v1";
+      document.getElementById("deepseekModelInput").value = currentSettings.deepseek_model || "deepseek-chat";
+      renderBlePresets();
+    }
+
+    async function saveSettings() {
+      const wakeWords = document.getElementById("wakeWordsInput").value
+        .split(/[,，]/).map(s => s.trim()).filter(Boolean);
+      const body = {
+        system_prompt: document.getElementById("systemPromptInput").value.trim(),
+        ollama_model: document.getElementById("modelSelect").value,
+        tts_speed: parseFloat(document.getElementById("ttsSpeedInput").value) || 1.0,
+        wake_words: wakeWords,
+        wake_active_seconds: parseFloat(document.getElementById("wakeSecondsInput").value) || 45,
+        safety_mode: document.getElementById("safetyModeSelect").value,
+        workspace_root: document.getElementById("workspaceRootInput").value.trim(),
+        dual_brain_enabled: document.getElementById("dualBrainSelect").value === "true",
+        deepseek_api_key: document.getElementById("deepseekKeyInput").value.trim(),
+        deepseek_base_url: document.getElementById("deepseekBaseUrlInput").value.trim() || "https://api.deepseek.com/v1",
+        deepseek_model: document.getElementById("deepseekModelInput").value.trim() || "deepseek-chat",
+        ble_presets: currentSettings.ble_presets || []
+      };
+      const r = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      currentSettings = await r.json();
+      showToast("设置已保存并立即生效！");
+      refreshHealth();
+    }
+
+    async function sendText() {
+      const input = document.getElementById("textInput");
+      const imgInput = document.getElementById("imgInput");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      const fd = new FormData();
+      fd.append("text", text);
+      if (imgInput.files[0]) {
+        fd.append("image", imgInput.files[0]);
+        imgInput.value = "";
+      }
+      const r = await fetch("/api/chat", { method: "POST", body: fd });
+      const d = await r.json();
+      await loadHistory();
+      playBase64Wav(d.audio_wav_b64);
+    }
+
+    document.getElementById("textInput").addEventListener("keydown", e => { if (e.key === "Enter") sendText(); });
+
+    // Browser WAV recorder
+    let audioCtx, mediaStream, processor, pcmChunks = [];
+    const voiceBtn = document.getElementById("voiceBtn");
+    function encodeWav(samples, sampleRate) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+      writeStr(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); writeStr(8, "WAVE");
+      writeStr(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      writeStr(36, "data"); view.setUint32(40, samples.length * 2, true);
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      }
+      return new Blob([view], { type: "audio/wav" });
+    }
+    voiceBtn.onmousedown = async () => {
+      pcmChunks = [];
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+      const src = audioCtx.createMediaStreamSource(mediaStream);
+      processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      processor.onaudioprocess = e => pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(processor); processor.connect(audioCtx.destination);
+      voiceBtn.classList.add("rec"); voiceBtn.textContent = "⏹️ 松开发送...";
+    };
+    voiceBtn.onmouseup = async () => {
+      if (!audioCtx) return;
+      voiceBtn.classList.remove("rec"); voiceBtn.textContent = "🎙️ 按住说话";
+      processor.disconnect(); mediaStream.getTracks().forEach(t => t.stop());
+      const sr = audioCtx.sampleRate; await audioCtx.close(); audioCtx = null;
+      const total = pcmChunks.reduce((a, b) => a + b.length, 0);
+      const merged = new Float32Array(total);
+      let pos = 0; for (const c of pcmChunks) { merged.set(c, pos); pos += c.length; }
+      const fd = new FormData();
+      fd.append("audio", encodeWav(merged, sr), "voice.wav");
+      const r = await fetch("/api/voice_chat", { method: "POST", body: fd });
+      const d = await r.json();
+      await loadHistory();
+      playBase64Wav(d.audio_wav_b64);
+    };
+
+    // Bluetooth Control
+    async function refreshBLEStatus() {
+      const r = await fetch("/api/ble/status");
+      const d = await r.json();
+      connectedBleDevices = d.connected || [];
+      const sel = document.getElementById("bleConnSelect");
+      if (!connectedBleDevices.length) {
+        sel.innerHTML = `<option value="">(暂无已连接设备)</option>`;
+        document.getElementById("bleCharSelect").innerHTML = `<option value="">--</option>`;
+        return;
+      }
+      sel.innerHTML = connectedBleDevices.map(dev => `<option value="${dev.address}">${dev.name} (${dev.address})</option>`).join("");
+      updateCharOptions();
+    }
+
+    function updateCharOptions() {
+      const addr = document.getElementById("bleConnSelect").value;
+      const dev = connectedBleDevices.find(x => x.address === addr);
+      const csel = document.getElementById("bleCharSelect");
+      if (!dev || !dev.writable_chars.length) {
+        csel.innerHTML = `<option value="">(未发现可写特征)</option>`;
+        return;
+      }
+      csel.innerHTML = dev.writable_chars.map(c => `<option value="${c.uuid}">${c.uuid} ${c.description ? '('+c.description+')' : ''}</option>`).join("");
+    }
+
+    async function scanBLE() {
+      const btn = document.getElementById("scanBtn");
+      btn.disabled = true; btn.textContent = "正在扫描 (5秒)...";
+      try {
+        const r = await fetch("/api/ble/scan", { method: "POST" });
+        const d = await r.json();
+        const list = document.getElementById("bleScanList");
+        if (!d.devices || !d.devices.length) {
+          list.innerHTML = `<div style="color:var(--muted);">未发现附近 BLE 蓝牙设备，请确认电脑蓝牙已开启。</div>`;
+          return;
+        }
+        list.innerHTML = d.devices.map(dev => `
+          <div class="ble-item">
+            <div>
+              <strong>${dev.name}</strong>
+              <div style="font-size:11px; color:var(--muted);">${dev.address} · RSSI ${dev.rssi ?? '-'} dBm</div>
+            </div>
+            <div>
+              ${dev.connected
+                ? `<button class="btn danger" onclick="disconnectBLE('${dev.address}')">断开</button>`
+                : `<button class="btn" onclick="connectBLE('${dev.address}', '${dev.name.replace(/'/g, '')}')">连接</button>`}
+            </div>
+          </div>
+        `).join("");
+      } catch (e) {
+        showToast("扫描失败：" + e);
+      } finally {
+        btn.disabled = false; btn.textContent = "🔍 扫描附近蓝牙设备";
+      }
+    }
+
+    async function connectBLE(address, name) {
+      showToast("正在连接 " + name + " ...");
+      const r = await fetch("/api/ble/connect", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address, name })
+      });
+      if (r.ok) {
+        showToast("已连接 " + name);
+        await refreshBLEStatus();
+        await refreshHealth();
+      } else {
+        const err = await r.json();
+        showToast("连接失败：" + (err.detail || "未知错误"));
+      }
+    }
+
+    async function disconnectBLE(address) {
+      await fetch("/api/ble/disconnect", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address })
+      });
+      showToast("已断开设备");
+      await refreshBLEStatus();
+      await refreshHealth();
+    }
+
+    async function sendBLEWrite() {
+      const address = document.getElementById("bleConnSelect").value;
+      const char_uuid = document.getElementById("bleCharSelect").value;
+      const payload = document.getElementById("blePayloadInput").value.trim();
+      const mode = document.getElementById("bleModeSelect").value;
+      if (!address || !char_uuid || !payload) { showToast("请先选择设备和特征并输入指令"); return; }
+      const r = await fetch("/api/ble/write", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address, char_uuid, payload, mode })
+      });
+      if (r.ok) showToast("蓝牙指令发送成功！");
+      else { const err = await r.json(); showToast("发送失败：" + err.detail); }
+    }
+
+    function renderBlePresets() {
+      const list = currentSettings.ble_presets || [];
+      const el = document.getElementById("blePresetList");
+      if (!list.length) { el.textContent = "暂无语音控制规则"; return; }
+      el.innerHTML = list.map((p, i) => `<div>• 说「<b>${p.keyword}</b>」→ ${p.name} (${p.mode}: ${p.payload}) <a href="#" style="color:#f87171;" onclick="delBlePreset(${i});return false;">删除</a></div>`).join("");
+    }
+
+    async function saveBlePreset() {
+      const address = document.getElementById("bleConnSelect").value;
+      const char_uuid = document.getElementById("bleCharSelect").value;
+      const payload = document.getElementById("blePayloadInput").value.trim();
+      const mode = document.getElementById("bleModeSelect").value;
+      const keyword = document.getElementById("presetKeyword").value.trim();
+      const name = document.getElementById("presetName").value.trim() || keyword;
+      if (!address || !char_uuid || !payload || !keyword) { showToast("请先填写完整设备、指令和触发关键词"); return; }
+      currentSettings.ble_presets = [...(currentSettings.ble_presets || []), { name, keyword, address, char_uuid, mode, payload }];
+      await saveSettings();
+      renderBlePresets();
+    }
+
+    async function delBlePreset(idx) {
+      currentSettings.ble_presets.splice(idx, 1);
+      await saveSettings();
+      renderBlePresets();
+    }
+
+    // Long-Term Memories & Reminders
+    async function loadMemories() {
+      const r = await fetch("/api/memories");
+      const d = await r.json();
+      const el = document.getElementById("memoryList");
+      if (!d.memories || !d.memories.length) {
+        el.innerHTML = `<div style="color:var(--muted); font-size:13px;">还没有长期记忆，试试对小唛说“记住我喜欢喝冰美式”！</div>`;
+        return;
+      }
+      el.innerHTML = d.memories.map(m => `
+        <div class="ble-item">
+          <div>
+            <span class="badge" style="margin-right:6px;">${m.category}</span>
+            <span>${m.content}</span>
+          </div>
+          <button class="btn danger" style="padding:4px 8px; font-size:12px;" onclick="delMemory(${m.id})">删除</button>
+        </div>
+      `).join("");
+    }
+
+    async function addMemoryManual() {
+      const content = document.getElementById("newMemContent").value.trim();
+      const category = document.getElementById("newMemCat").value;
+      if (!content) return;
+      document.getElementById("newMemContent").value = "";
+      await fetch("/api/memories", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content, category, importance: 4 })
+      });
+      await loadMemories();
+      refreshHealth();
+      showToast("已写入长期记忆");
+    }
+
+    async function delMemory(id) {
+      await fetch(`/api/memories/${id}`, { method: "DELETE" });
+      await loadMemories();
+      refreshHealth();
+    }
+
+    async function loadReminders() {
+      const r = await fetch("/api/reminders");
+      const d = await r.json();
+      const el = document.getElementById("reminderList");
+      if (!d.reminders || !d.reminders.length) {
+        el.innerHTML = `<div style="color:var(--muted); font-size:13px;">暂无待办或定时提醒。</div>`;
+        return;
+      }
+      el.innerHTML = d.reminders.map(item => {
+        const due = item.due_at ? new Date(item.due_at * 1000).toLocaleString("zh-CN", { hour12: false }) : "无固定时间";
+        const done = item.status === "done";
+        return `
+          <div class="ble-item" style="${done ? 'opacity:0.5;' : ''}">
+            <div>
+              <strong>#${item.id} ${item.title}</strong>
+              <div style="font-size:11px; color:var(--muted);">${due} · ${done ? '已完成' : '待提醒'}</div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              ${done ? '' : `<button class="btn sec" style="padding:4px 8px; font-size:12px;" onclick="completeRem(${item.id})">完成</button>`}
+              <button class="btn danger" style="padding:4px 8px; font-size:12px;" onclick="delRem(${item.id})">删除</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function addReminderManual() {
+      const title = document.getElementById("newRemTitle").value.trim();
+      const delayVal = document.getElementById("newRemDelay").value.trim();
+      if (!title) return;
+      document.getElementById("newRemTitle").value = "";
+      document.getElementById("newRemDelay").value = "";
+      await fetch("/api/reminders", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, delay_minutes: delayVal ? parseFloat(delayVal) : null })
+      });
+      await loadReminders();
+      refreshHealth();
+      showToast("已添加提醒");
+    }
+
+    async function completeRem(id) {
+      await fetch(`/api/reminders/${id}/complete`, { method: "POST" });
+      await loadReminders(); refreshHealth();
+    }
+
+    async function delRem(id) {
+      await fetch(`/api/reminders/${id}`, { method: "DELETE" });
+      await loadReminders(); refreshHealth();
+    }
+
+    // MCP Tools
+    async function loadMCPStatus() {
+      const r = await fetch("/api/mcp/status");
+      const d = await r.json();
+      document.getElementById("mcpConfigInput").value = JSON.stringify(d.config || {}, null, 2);
+      const list = document.getElementById("toolList");
+      const all = [
+        ...(d.pc_tools || []).map(t => ({ tag: "本机PC", name: t.name, desc: t.description })),
+        ...(d.builtin_tools || []).map(t => ({ tag: "生活助手", name: t.name, desc: t.description })),
+        ...((d.mcp && d.mcp.tools) || []).map(t => ({ tag: "MCP:" + t.server, name: t.tool, desc: t.description }))
+      ];
+      list.innerHTML = all.map(t => `
+        <div class="ble-item">
+          <div>
+            <span class="badge ok" style="margin-right:6px;">${t.tag}</span><strong>${t.name}</strong>
+            <div style="font-size:11px; color:var(--muted); margin-top:3px;">${t.desc}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function loadToolLogs() {
+      const r = await fetch("/api/tool_logs?limit=40");
+      const d = await r.json();
+      const el = document.getElementById("toolLogList");
+      if (!d.logs || !d.logs.length) {
+        el.innerHTML = `<div style="color:var(--muted); font-size:13px;">暂无工具调用记录。</div>`;
+        return;
+      }
+      el.innerHTML = d.logs.map(l => `
+        <div class="ble-item" style="align-items:flex-start;">
+          <div style="width:100%;">
+            <div>
+              <span class="badge ${l.ok ? 'ok' : 'warn'}">${l.tool_name}</span>
+              <span style="font-size:11px; color:var(--muted); margin-left:6px;">${l.source} · ${formatTime(l.created_at)} · ${l.duration_ms}ms</span>
+            </div>
+            <div style="font-size:11px; color:#93c5fd; margin-top:4px; word-break:break-all;">入参: ${l.args_json}</div>
+            <div style="font-size:11px; color:var(--muted); margin-top:2px; white-space:pre-wrap; word-break:break-word;">结果: ${l.result_preview}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function clearToolLogs() {
+      await fetch("/api/tool_logs", { method: "DELETE" });
+      await loadToolLogs();
+      showToast("已清空工具审计日志");
+    }
+
+    async function saveMCPConfig() {
+      try {
+        const cfg = JSON.parse(document.getElementById("mcpConfigInput").value);
+        const r = await fetch("/api/mcp/config", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cfg)
+        });
+        const d = await r.json();
+        await loadMCPStatus();
+        refreshHealth();
+        showToast("MCP 配置已保存并重载，当前连接 " + d.mcp.connected_servers.length + " 个 MCP 服务");
+      } catch (e) {
+        showToast("JSON 格式错误：" + e);
+      }
+    }
+
+    async function reloadMCP() {
+      await fetch("/api/mcp/reload", { method: "POST" });
+      await loadMCPStatus();
+      refreshHealth();
+      showToast("已重载 MCP 服务");
+    }
+
+    // Boot
+    (async () => {
+      await loadSettings();
+      await refreshHealth();
+      await loadHistory();
+      setInterval(() => {
+        refreshHealth();
+        if (!document.getElementById("searchInput").value.trim()) loadHistory();
+      }, 3500);
+    })();
+  </script>
+</body>
+</html>

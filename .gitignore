@@ -1,0 +1,23 @@
+# PlatformIO / Firmware build artifacts
+firmware/.pio/
+firmware/.vscode/
+
+# Python / Local AI server runtime & large model weights
+server/.venv/
+server/__pycache__/
+*.pyc
+server/models/
+server/data/
+server/music/*.mp3
+server/music/*.wav
+server/music/*.flac
+
+# Local secrets & user-specific config
+.env
+*.local.json
+tools/cloudflared.exe
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
